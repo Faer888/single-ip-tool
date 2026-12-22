@@ -379,10 +379,13 @@ function toggleGlobal(mode, route) {
       'proxies:\n' + proxiesBlock + group +
       'rules:\n' +
       Object.entries(routeOverrides).map(([exe, target]) => `  - PROCESS-NAME,${exe},${target}\n`).join('') +
-      (route === '国内直连' ? '  - GEOIP,CN,DIRECT\n  - MATCH,POOL\n' : '  - MATCH,POOL\n');
+      ((route || currentRoute) === '国内直连' ? '  - GEOIP,CN,DIRECT\n  - MATCH,POOL\n' : '  - MATCH,POOL\n');
     fs.writeFileSync(configPath(), cfg);
+    if (!isAdmin()) { send('status', '全局模式没生效: 不是管理员运行。关掉软件, 右键图标选「以管理员身份运行」'); return; }
     if (core) core.kill();
     core = spawn(corePath(), ['-d', path.dirname(configPath()), '-f', configPath()], { windowsHide: true });
+    core.stderr.on('data', (d) => { const t = d.toString().trim(); if (/error|fail|tun/i.test(t)) send('status', '内核报错: ' + t.slice(0, 200)); });
+    core.on('exit', (code) => { if (globalOn) send('status', '内核已退出 code=' + code + ', 全局没生效'); });
     globalOn = true;
     send('global-state', true);
     send('status', `全局模式已开启(${route || '全局分配'}): 游戏/软件新连接自动轮换分配 ${chosen.length} 个IP(需管理员运行)`);
