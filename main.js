@@ -61,6 +61,21 @@ async function initPool() {
     const m = text.match(/^proxies:\n([\s\S]*?)^proxy-groups:/m);
     if (!m) throw new Error('订阅里没找到 proxies 段');
     proxiesBlock = m[1];
+    // 本地私有订阅(只存本机, 不公开): 合并进池子
+    try {
+      const extraFile = path.join(app.getPath('userData'), 'extra-subs.json');
+      const extras = JSON.parse(fs.readFileSync(extraFile, 'utf8'));
+      for (const url of extras) {
+        try {
+          const t2 = await fetchText(url);
+          const m2 = t2.match(/^proxies:\n([\s\S]*?)(^proxy-groups:|^rules:)/m);
+          if (m2) {
+            proxiesBlock += m2[1].replace(/^- name:\s*/gm, '- name: 机场-');
+            send('status', '已合并本地私有订阅节点');
+          }
+        } catch (e) { send('status', '私有订阅拉取失败: ' + e.message); }
+      }
+    } catch {}
     const names = [...proxiesBlock.matchAll(/^- name:\s*(.+)$/gm)].map((x) => x[1].trim());
     pool = names.map((n, i) => ({
       name: n, kind: n.includes('·家宽') ? '家宽' : '机房',
@@ -407,6 +422,15 @@ app.whenReady().then(() => {
   ipcMain.on('set-route', (e, name, route) => setRoute(name, route));
   ipcMain.on('pick-window', () => pickWindow());
   ipcMain.on('refresh-pool', () => { send('status', '重新拉取IP池并测延迟...'); initPool(); });
+  ipcMain.on('add-sub', (e, url) => {
+    const extraFile = path.join(app.getPath('userData'), 'extra-subs.json');
+    let extras = [];
+    try { extras = JSON.parse(fs.readFileSync(extraFile, 'utf8')); } catch {}
+    if (url && !extras.includes(url)) extras.push(url);
+    fs.writeFileSync(extraFile, JSON.stringify(extras));
+    send('status', '私有订阅已保存到本机, 重新拉取中...');
+    initPool();
+  });
   ipcMain.on('disconnect', (e, name) => disconnect(name));
 });
 app.on('window-all-closed', () => {
