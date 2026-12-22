@@ -37,8 +37,11 @@ function newTab(url) {
   const n = tabCount;
   const tab = document.createElement('div');
   tab.className = 'tab';
-  tab.textContent = '标签' + n;
-  tab.onclick = () => activate(n);
+  tab.innerHTML = '<span>标签' + n + '</span> <b title="关闭标签页">×</b>';
+  tab.onclick = (e) => {
+    if (e.target.tagName === 'B') { closeTab(n); return; }
+    activate(n);
+  };
   tabsEl.insertBefore(tab, document.getElementById('newtab'));
   const wv = document.createElement('webview');
   wv.id = 'wv' + n;
@@ -47,7 +50,7 @@ function newTab(url) {
   wv.addEventListener('did-navigate', (e) => {
     if (wv.classList.contains('active')) urlBox.value = e.url;
   });
-  wv.addEventListener('page-title-updated', (e) => tab.textContent = e.title.slice(0, 20));
+  wv.addEventListener('page-title-updated', (e) => tab.querySelector('span').textContent = e.title.slice(0, 20));
   viewsEl.appendChild(wv);
   activate(n);
 }
@@ -56,6 +59,17 @@ function activate(n) {
   document.querySelectorAll('webview').forEach((w) => w.classList.toggle('active', w.id === 'wv' + n));
   const wv = document.getElementById('wv' + n);
   if (wv && wv.getURL) { try { urlBox.value = wv.getURL(); } catch (e) {} }
+}
+function closeTab(n) {
+  const tabs = document.querySelectorAll('.tab');
+  const wv = document.getElementById('wv' + n);
+  if (tabs.length <= 1) { window.close(); return; }  // 最后一个标签关掉=关窗口, IP释放回池子
+  tabs[n - 1].remove();
+  if (wv) wv.remove();
+  document.querySelectorAll('.tab').forEach((t, i) => { t.onclick = (e) => {
+    if (e.target.tagName === 'B') { closeTab(i + 1); return; } activate(i + 1); }; });
+  document.querySelectorAll('webview').forEach((w, i) => w.id = 'wv' + (i + 1));
+  activate(1);
 }
 function go() {
   let u = urlBox.value.trim();
