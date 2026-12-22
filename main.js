@@ -196,6 +196,7 @@ Write-Output ($proc.ProcessName + ".exe|" + $pid2 + "|" + $sb.ToString())
       if (!item) { send('status', '池子里没有能用的空闲IP'); return; }
       manualAssign[exe] = item;
       routeOverrides[exe] = item.name;
+      if (!globalOn) toggleGlobal('家宽优先', '全局分配');
       send('window-opened', { no: exe, node: item.name, kind: item.kind, delay: item.latency });
       send('status', `已抓到窗口「${title || exe}」(${exe}), 分配IP: ${item.name}`);
       if (globalOn) { globalOn = false; toggleGlobal('家宽优先', currentRoute); }
