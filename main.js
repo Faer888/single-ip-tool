@@ -150,6 +150,41 @@ async function openWindow(mode) {
 }
 
 let globalOn = false;
+let knownProcs = new Set();
+let procAssign = new Map();  // exe名 -> pool item
+function startProcessWatcher() {
+  const { exec } = require('child_process');
+  setInterval(() => {
+    exec('tasklist /fo csv /nh', { windowsHide: true }, (err, stdout) => {
+      if (err || !globalOn) return;
+      const names = new Set();
+      for (const line of stdout.split('\n')) {
+        const m = line.match(/^"([^"]+\.exe)"/i);
+        if (m) names.add(m[1]);
+      }
+      if (knownProcs.size === 0) { knownProcs = names; return; }
+      for (const name of names) {
+        if (!knownProcs.has(name) && !procAssign.has(name)) {
+          const item = pickFromPool('家宽优先');
+          if (item) {
+            procAssign.set(name, item);
+            send('window-opened', { no: name, node: item.name, kind: item.kind, delay: item.latency });
+            send('status', `新软件 ${name} 已分配IP: ${item.name}`);
+          }
+        }
+      }
+      for (const [name, item] of [...procAssign]) {
+        if (!names.has(name)) {
+          item.state = 'free';
+          procAssign.delete(name);
+          send('window-closed', { no: name });
+          send('status', `${name} 已关闭, IP(${item.name})释放回池子`);
+        }
+      }
+      knownProcs = names;
+    });
+  }, 3000);
+}
 function toggleGlobal(mode) {
   const alive = pool.filter((p) => p.latency);
   if (!alive.length) { send('status', '等延迟测试完成再开全局模式'); return; }
@@ -169,7 +204,7 @@ function toggleGlobal(mode) {
       'external-controller: 127.0.0.1:19090\n' +
       'tun:\n  enable: true\n  stack: mixed\n  auto-route: true\n  auto-detect-interface: true\n  dns-hijack: [any:53]\n' +
       'dns:\n  enable: true\n  enhanced-mode: fake-ip\n  fake-ip-range: 198.18.0.1/16\n  nameserver: [223.5.5.5, 8.8.8.8]\n' +
-      'proxies:\n' + proxiesBlock + group + 'rules:\n  - GEOIP,CN,DIRECT\n  - MATCH,POOL\n';
+      'proxies:\n' + proxiesBlock + group + 'rules:\n  - MATCH,POOL\n';
     fs.writeFileSync(configPath(), cfg);
     if (core) core.kill();
     core = spawn(corePath(), ['-d', path.dirname(configPath()), '-f', configPath()], { windowsHide: true });
@@ -184,13 +219,26 @@ function toggleGlobal(mode) {
   }
 }
 
+function isAdmin() {
+  try {
+    require('child_process').execSync('net session', { stdio: 'ignore' });
+    return true;
+  } catch { return false; }
+}
+
 app.whenReady().then(() => {
   controlWin = new BrowserWindow({
     width: 780, height: 560, title: '单机单IP',
     webPreferences: { nodeIntegration: true, contextIsolation: false },
   });
   controlWin.loadFile('index.html');
-  controlWin.webContents.once('did-finish-load', initPool);
+  controlWin.webContents.once('did-finish-load', () => {
+    if (!isAdmin()) {
+      send('status', '警告: 没用管理员身份运行, 全局分配不会生效! 关掉软件, 右键以管理员身份运行');
+    }
+    initPool();
+    startProcessWatcher();
+  });
   ipcMain.on('open-window', (e, mode) => openWindow(mode));
   ipcMain.on('global-mode', (e, mode) => toggleGlobal(mode));
 });
