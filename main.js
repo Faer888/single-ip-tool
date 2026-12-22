@@ -72,15 +72,14 @@ async function initPool(source) {
       for (const url of extras) {
         try {
           const t2 = await fetchText(url);
-          const m2 = t2.match(/^proxies:\s*\n([\s\S]*?)(^proxy-groups:|^rules:)/m);
-          if (m2) {
-            let block = m2[1].replace(/^(\s*)- name:\s*/gm, '- name: 机场-')
-              .replace(/^(\s*)- \{\s*name:\s*/gm, '- {name: 机场-');
-            const cnt = (block.match(/机场-/g) || []).length;
-            privBlock = block;
-            send('status', `已合并私有订阅 ${cnt} 个节点`);
-            if (!cnt) send('status', '私有订阅没解析到节点, 链接可能不是Clash格式, 用机场「导入到ClashMeta」链接');
-          } else send('status', '私有订阅没找到proxies段, 链接格式不对, 用机场「导入到ClashMeta」链接');
+          const yaml = require('js-yaml');
+          const doc = yaml.load(t2);
+          const list = (doc && doc.proxies) || [];
+          if (list.length) {
+            list.forEach((n) => { n.name = '机场-' + n.name; });
+            privBlock = list.map((n) => '- ' + JSON.stringify(n)).join('\n') + '\n';
+            send('status', `已合并私有订阅 ${list.length} 个节点`);
+          } else send('status', '私有订阅没解析到节点, 链接格式不对');
         } catch (e) { send('status', '私有订阅拉取失败: ' + e.message); }
       }
     } catch {} }
