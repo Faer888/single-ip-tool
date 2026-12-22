@@ -11,11 +11,9 @@ td,th{border-bottom:1px solid #eee;padding:8px;text-align:left}
 </style></head>
 <body>
 <div id="bar">
-  <button id="open">＋ 打开新窗口（自动分配IP）</button>
   <select id="mode">
     <option>家宽优先</option><option>只用家宽</option><option>只用机房</option><option>全部</option>
   </select>
-  <button id="open360">＋ 打开360窗口(每窗口一个IP)</button>
   <button id="openchrome">＋ 打开谷歌窗口(每窗口一个IP)</button>
   <button id="global">开启全局模式(游戏/软件)</button>
   <button id="pick">◎ 按住拖到窗口上分配IP</button>
@@ -31,15 +29,8 @@ td,th{border-bottom:1px solid #eee;padding:8px;text-align:left}
 const { ipcRenderer } = require('electron');
 const status = document.getElementById('status');
 const rows = document.getElementById('rows');
-document.getElementById('open').onclick = () => {
-  status.textContent = '从池子选IP中（测延迟）…';
-  ipcRenderer.send('open-window', document.getElementById('mode').value);
-};
 document.getElementById('openchrome').onclick = () => {
   ipcRenderer.send('open-chrome', document.getElementById('mode').value);
-};
-document.getElementById('open360').onclick = () => {
-  ipcRenderer.send('open-360', document.getElementById('mode').value);
 };
 document.getElementById('pick').addEventListener('mousedown', (e) => {
   ipcRenderer.send('pick-window');
