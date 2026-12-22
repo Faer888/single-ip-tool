@@ -13,6 +13,7 @@ let core = null;
 let pool = [];            // {name, kind, port, latency, state: free/used}
 let proxiesBlock = '';
 let winCount = 0;
+let refreshTimer = null;
 
 function corePath() {
   const p = app.isPackaged
@@ -96,6 +97,13 @@ async function initPool() {
     pool = alive.concat(pool.filter((p) => !p.latency));
     send('status', `延迟测试完成: ${total} 个IP里 ${alive.length} 个能用。自动开启全局分配...`);
     toggleGlobal('家宽优先');  // 软件一打开测完就全自动分配, 不用点任何按钮
+    if (!refreshTimer) {
+      refreshTimer = setInterval(() => {
+        send('status', '定时刷新IP池: 重新拉取订阅并测延迟...');
+        globalOn = false;  // 让initPool测完后重新开启全局
+        initPool();
+      }, 30 * 60 * 1000);
+    }
     send('pool', `可用 ${alive.length} 个 (家宽 ${alive.filter(p=>p.kind==='家宽').length} / 机房 ${alive.filter(p=>p.kind==='机房').length})`);
   } catch (e) {
     send('status', '出错: ' + e.message);
