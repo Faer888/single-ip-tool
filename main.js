@@ -374,7 +374,7 @@ function toggleGlobal(mode, route) {
       'external-controller: 127.0.0.1:19090\n' +
       'tun:\n  enable: true\n  stack: mixed\n  auto-route: true\n  auto-detect-interface: true\n  dns-hijack: [any:53]\n' +
       'dns:\n  enable: true\n  enhanced-mode: fake-ip\n  fake-ip-range: 198.18.0.1/16\n  nameserver: [223.5.5.5, 8.8.8.8]\n' +
-      'listeners:\n' + pool.map((p) =>
+      'listeners:\n' + alive.map((p) =>
         `  - name: in-${p.port}\n    type: mixed\n    port: ${p.port}\n    listen: 127.0.0.1\n    proxy: "${p.name}"`).join('\n') + '\n' +
       'proxies:\n' + proxiesBlock + group +
       'rules:\n' +
