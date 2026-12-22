@@ -156,7 +156,9 @@ public class M { [DllImport("user32.dll")] public static extern short GetAsyncKe
 while (([M]::GetAsyncKeyState(1) -band 0x8000) -ne 0) { Start-Sleep -Milliseconds 50 }
 Write-Output "released"
 `;
-  exec2('powershell -NoProfile -Command "' + waitPs.replace(/"/g, '\\"').replace(/\n/g, ' ') + '"',
+  const waitFile = path.join(app.getPath('userData'), 'wait-release.ps1');
+  fs.writeFileSync(waitFile, waitPs);
+  exec2(`powershell -NoProfile -ExecutionPolicy Bypass -File "${waitFile}"`,
     { windowsHide: true }, () => doPick());
 }
 function doPick() {
@@ -181,8 +183,11 @@ $proc = Get-Process -Id $pid2 -ErrorAction SilentlyContinue
 Write-Output ($proc.ProcessName + ".exe|" + $pid2 + "|" + $sb.ToString())
 `;
   const { exec } = require('child_process');
-  exec('powershell -NoProfile -Command "' + ps.replace(/"/g, '\"').replace(/\n/g, ' ') + '"',
-    { windowsHide: true }, (err, stdout) => {
+  const pickFile = path.join(app.getPath('userData'), 'pick-window.ps1');
+  fs.writeFileSync(pickFile, ps);
+  exec(`powershell -NoProfile -ExecutionPolicy Bypass -File "${pickFile}"`,
+    { windowsHide: true }, (err, stdout, stderr) => {
+      if (err) send('status', '抓窗口出错: ' + String(stderr || err.message).slice(0, 150));
       const out = (stdout || '').trim().split('\n').pop() || '';
       const [exe, pid, title] = out.split('|');
       if (!exe || exe === '.exe') { send('status', '没抓到窗口, 把鼠标移到目标窗口上再松开'); return; }
@@ -358,6 +363,12 @@ function toggleGlobal(mode, route) {
     globalOn = true;
     send('global-state', true);
     send('status', `全局模式已开启(${route || '全局分配'}): 游戏/软件新连接自动轮换分配 ${chosen.length} 个IP(需管理员运行)`);
+    setTimeout(() => {
+      require('https').get('https://api.ipify.org', (res) => {
+        let d = ''; res.on('data', (c) => d += c);
+        res.on('end', () => send('status', '全局出口IP检测: ' + d.trim() + ' (是国外IP说明全局生效, 是本机IP说明没生效, 检查管理员运行)'));
+      }).on('error', () => {});
+    }, 3000);
   } else {
     if (core) core.kill();
     globalOn = false;
@@ -381,6 +392,7 @@ app.whenReady().then(() => {
   controlWin.loadFile('index.html');
   controlWin.webContents.once('did-finish-load', () => {
     if (!isAdmin()) {
+      send('pool', '警告: 没用管理员身份运行, 全局分配不会生效! 关掉软件右键以管理员身份运行');
       send('status', '警告: 没用管理员身份运行, 全局分配不会生效! 关掉软件, 右键以管理员身份运行');
     }
     initPool();
