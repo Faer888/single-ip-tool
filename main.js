@@ -143,6 +143,36 @@ async function openWindow(mode) {
 }
 
 let globalOn = false;
+function find360() {
+  const fs2 = require('fs');
+  const candidates = [
+    'C:\\Program Files (x86)\\360\\360se6\\Application\\360se.exe',
+    'C:\\Program Files\\360\\360se6\\Application\\360se.exe',
+    'C:\\Program Files (x86)\\360\\360Chrome\\Chrome\\Application\\360chrome.exe',
+    'C:\\Program Files\\360\\360Chrome\\Chrome\\Application\\360chrome.exe',
+    process.env.LOCALAPPDATA + '\\360Chrome\\Chrome\\Application\\360chrome.exe',
+    process.env.LOCALAPPDATA + '\\360se6\\Application\\360se.exe',
+  ];
+  return candidates.find((c) => fs2.existsSync(c)) || null;
+}
+function open360(mode) {
+  const exe = find360();
+  if (!exe) { send('status', '没找到360浏览器, 请确认已安装'); return; }
+  const item = pickFromPool(mode || '家宽优先');
+  if (!item) { send('status', '池子里没有能用的空闲IP, 等延迟测试完成'); return; }
+  winCount += 1;
+  const no = winCount;
+  const profile = path.join(app.getPath('userData'), '360-profiles', 'win' + no + '-' + item.port);
+  fs.mkdirSync(profile, { recursive: true });
+  const child = spawn(exe, [
+    '--user-data-dir=' + profile,
+    '--proxy-server=socks5://127.0.0.1:' + item.port,
+    '--no-first-run', 'https://ip138.com',
+  ], { detached: true, windowsHide: false });
+  child.unref();
+  send('window-opened', { no: '360窗口' + no, node: item.name, kind: item.kind, delay: item.latency });
+  send('status', `360窗口${no} 已打开, 分配IP: ${item.name}`);
+}
 let knownProcs = new Set();
 let procAssign = new Map();  // exe名 -> pool item
 function startProcessWatcher() {
@@ -235,6 +265,7 @@ app.whenReady().then(() => {
   });
   ipcMain.on('open-window', (e, mode) => openWindow(mode));
   ipcMain.on('global-mode', (e, mode) => toggleGlobal(mode));
+  ipcMain.on('open-360', (e, mode) => open360(mode));
 });
 app.on('window-all-closed', () => {
   if (core) core.kill();
