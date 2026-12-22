@@ -31,9 +31,12 @@ jobs:
           Expand-Archive mihomo.zip -DestinationPath mihomo-tmp
           $exe = Get-ChildItem mihomo-tmp -Filter *.exe | Select-Object -First 1
           Copy-Item $exe.FullName mihomo.exe
+          Invoke-WebRequest https://www.wintun.net/builds/wintun-0.14.1.zip -OutFile wintun.zip
+          Expand-Archive wintun.zip -DestinationPath wintun-tmp
+          Copy-Item wintun-tmp/wintun/bin/amd64/wintun.dll wintun.dll
 
       - name: Build exe
-        run: pyinstaller --onefile --windowed --name SingleIP --add-binary "mihomo.exe;." app.py
+        run: pyinstaller --onefile --windowed --name SingleIP --add-binary "mihomo.exe;." --add-binary "wintun.dll;." app.py
 
       - name: Package
         shell: pwsh
