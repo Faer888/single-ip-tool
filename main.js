@@ -68,15 +68,19 @@ async function initPool() {
       for (const url of extras) {
         try {
           const t2 = await fetchText(url);
-          const m2 = t2.match(/^proxies:\n([\s\S]*?)(^proxy-groups:|^rules:)/m);
+          const m2 = t2.match(/^proxies:\s*\n([\s\S]*?)(^proxy-groups:|^rules:)/m);
           if (m2) {
-            proxiesBlock += m2[1].replace(/^- name:\s*/gm, '- name: 机场-');
-            send('status', '已合并本地私有订阅节点');
-          }
+            let block = m2[1].replace(/^(\s*)- name:\s*/gm, '- name: 机场-')
+              .replace(/^(\s*)- \{name:\s*/gm, '- {name: 机场-');
+            const cnt = (block.match(/^- name: 机场-|^- \{name: 机场-/gm) || []).length;
+            proxiesBlock += block;
+            send('status', `已合并私有订阅 ${cnt} 个节点`);
+            if (!cnt) send('status', '私有订阅没解析到节点, 链接可能不是Clash格式, 用机场「导入到ClashMeta」链接');
+          } else send('status', '私有订阅没找到proxies段, 链接格式不对, 用机场「导入到ClashMeta」链接');
         } catch (e) { send('status', '私有订阅拉取失败: ' + e.message); }
       }
     } catch {}
-    const names = [...proxiesBlock.matchAll(/^- name:\s*(.+)$/gm)].map((x) => x[1].trim());
+    const names = [...proxiesBlock.matchAll(/^- name:\s*(.+)$/gm)].map((x) => x[1].trim()).concat([...proxiesBlock.matchAll(/^- \{name:\s*([^,}]+)/gm)].map((x) => x[1].trim()));
     pool = names.map((n, i) => ({
       name: n, kind: n.includes('·家宽') ? '家宽' : '机房',
       port: PORT_BASE + i, latency: null, state: 'free',
