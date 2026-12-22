@@ -93,11 +93,9 @@ async function initPool(source) {
     const res = pool.filter((p) => p.kind === '家宽').length;
     send('pool', `家宽 ${res} / 机房 ${pool.length - res}`);
     // 内核配置: 池子每个节点一个本地端口
-    const listeners = pool.map((p) =>
-      `  - name: in-${p.port}\n    type: mixed\n    port: ${p.port}\n    listen: 127.0.0.1\n    proxy: "${p.name}"`).join('\n');
     const cfg = 'mixed-port: 7890\nallow-lan: false\nmode: rule\nlog-level: warning\nipv6: false\n' +
       'external-controller: 127.0.0.1:19090\nproxies:\n' + proxiesBlock +
-      'listeners:\n' + listeners + '\nproxy-groups:\n  - name: PROXY\n    type: select\n    proxies: [DIRECT]\nrules:\n  - MATCH,DIRECT\n';
+      'proxy-groups:\n  - name: PROXY\n    type: select\n    proxies: [DIRECT]\nrules:\n  - MATCH,DIRECT\n';
     fs.mkdirSync(path.dirname(configPath()), { recursive: true });
     fs.writeFileSync(configPath(), cfg);
     core = spawn(corePath(), ['-d', path.dirname(configPath()), '-f', configPath()],
