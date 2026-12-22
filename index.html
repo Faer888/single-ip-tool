@@ -18,6 +18,9 @@ td,th{border-bottom:1px solid #eee;padding:8px;text-align:left}
   <button id="open360">＋ 打开360窗口(每窗口一个IP)</button>
   <button id="openchrome">＋ 打开谷歌窗口(每窗口一个IP)</button>
   <button id="global">开启全局模式(游戏/软件)</button>
+  <select id="route">
+    <option>全局分配</option><option>国内直连</option>
+  </select>
   <span id="pool"></span>
 </div>
 <div id="status">正在拉取IP池并启动…</div>
@@ -38,7 +41,7 @@ document.getElementById('open360').onclick = () => {
   ipcRenderer.send('open-360', document.getElementById('mode').value);
 };
 document.getElementById('global').onclick = () => {
-  ipcRenderer.send('global-mode', document.getElementById('mode').value);
+  ipcRenderer.send('global-mode', document.getElementById('mode').value, document.getElementById('route').value);
 };
 ipcRenderer.on('global-state', (e, on) => {
   document.getElementById('global').textContent = on ? '关闭全局模式' : '开启全局模式(游戏/软件)';

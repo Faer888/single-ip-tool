@@ -256,7 +256,7 @@ function startProcessWatcher() {
     });
   }, 3000);
 }
-function toggleGlobal(mode) {
+function toggleGlobal(mode, route) {
   const alive = pool.filter((p) => p.latency);
   if (!alive.length) { send('status', '等延迟测试完成再开全局模式'); return; }
   if (!globalOn) {
@@ -275,13 +275,14 @@ function toggleGlobal(mode) {
       'external-controller: 127.0.0.1:19090\n' +
       'tun:\n  enable: true\n  stack: mixed\n  auto-route: true\n  auto-detect-interface: true\n  dns-hijack: [any:53]\n' +
       'dns:\n  enable: true\n  enhanced-mode: fake-ip\n  fake-ip-range: 198.18.0.1/16\n  nameserver: [223.5.5.5, 8.8.8.8]\n' +
-      'proxies:\n' + proxiesBlock + group + 'rules:\n  - MATCH,POOL\n';
+      'proxies:\n' + proxiesBlock + group +
+      (route === '国内直连' ? 'rules:\n  - GEOIP,CN,DIRECT\n  - MATCH,POOL\n' : 'rules:\n  - MATCH,POOL\n');
     fs.writeFileSync(configPath(), cfg);
     if (core) core.kill();
     core = spawn(corePath(), ['-d', path.dirname(configPath()), '-f', configPath()], { windowsHide: true });
     globalOn = true;
     send('global-state', true);
-    send('status', `全局模式已开启: 游戏/软件新连接自动轮换分配 ${chosen.length} 个IP(需管理员运行, 没生效就右键以管理员身份重开软件)`);
+    send('status', `全局模式已开启(${route || '全局分配'}): 游戏/软件新连接自动轮换分配 ${chosen.length} 个IP(需管理员运行)`);
   } else {
     if (core) core.kill();
     globalOn = false;
@@ -312,7 +313,7 @@ app.whenReady().then(() => {
     watchExtWindows();
   });
   ipcMain.on('open-window', (e, mode) => openWindow(mode));
-  ipcMain.on('global-mode', (e, mode) => toggleGlobal(mode));
+  ipcMain.on('global-mode', (e, mode, route) => toggleGlobal(mode, route));
   ipcMain.on('open-360', (e, mode) => open360(mode));
   ipcMain.on('open-chrome', (e, mode) => openChrome(mode));
 });
