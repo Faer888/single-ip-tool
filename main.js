@@ -393,6 +393,7 @@ app.whenReady().then(() => {
   ipcMain.on('open-chrome', (e, mode) => openChrome(mode));
   ipcMain.on('set-route', (e, name, route) => setRoute(name, route));
   ipcMain.on('pick-window', () => pickWindow());
+  ipcMain.on('refresh-pool', () => { send('status', '重新拉取IP池并测延迟...'); initPool(); });
   ipcMain.on('disconnect', (e, name) => disconnect(name));
 });
 app.on('window-all-closed', () => {
