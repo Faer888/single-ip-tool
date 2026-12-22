@@ -94,7 +94,14 @@ async function initPool() {
     core = spawn(corePath(), ['-d', path.dirname(configPath()), '-f', configPath()],
                  { windowsHide: true });
     await new Promise((r) => setTimeout(r, 2000));
-    // 首次自动测试全部IP延迟, 显示剩余未测数量
+    send('status', `拉取完成: 共 ${pool.length} 个IP。点「开始测速」手动测延迟`);
+  } catch (e) {
+    send('status', '出错: ' + e.message);
+  }
+}
+
+async function testPool() {
+  try {
     const total = pool.length;
     let done = 0;
     const queue = [...pool];
@@ -421,13 +428,14 @@ app.whenReady().then(() => {
   ipcMain.on('open-chrome', (e, mode) => openChrome(mode));
   ipcMain.on('set-route', (e, name, route) => setRoute(name, route));
   ipcMain.on('pick-window', () => pickWindow());
-  ipcMain.on('refresh-pool', () => { send('status', '重新拉取IP池并测延迟...'); initPool(); });
+  ipcMain.on('refresh-pool', () => { send('status', '重新拉取IP池...'); initPool(); });
+  ipcMain.on('test-pool', () => { send('status', '开始测速...'); testPool(); });
   let refreshTimer = null;
   ipcMain.on('set-interval', (e, minutes) => {
     if (refreshTimer) clearInterval(refreshTimer);
     const m = parseInt(minutes, 10);
     if (m > 0) {
-      refreshTimer = setInterval(() => { send('status', '定时重新拉取测试...'); initPool(); }, m * 60000);
+      refreshTimer = setInterval(async () => { send('status', '定时重新拉取测试...'); await initPool(); testPool(); }, m * 60000);
       send('status', `已设置每 ${m} 分钟自动重新拉取测试`);
     } else send('status', '已取消定时重新拉取');
   });

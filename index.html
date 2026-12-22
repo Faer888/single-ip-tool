@@ -17,7 +17,8 @@ td,th{border-bottom:1px solid #eee;padding:8px;text-align:left}
   <button id="openchrome">＋ 打开谷歌窗口(每窗口一个IP)</button>
   <button id="global">开启全局模式(游戏/软件)</button>
   <button id="pick">◎ 按住拖到窗口上分配IP</button>
-  <button id="refresh">刷新IP池</button>
+  <button id="refresh">拉取IP池</button>
+  <button id="test">开始测速</button>
   <input id="suburl" placeholder="粘贴你的机场订阅链接(只存本机)" style="width:260px">
   <button id="addsub">添加私有订阅</button>
   <input id="interval" type="number" min="0" placeholder="定时分钟" style="width:80px">
@@ -42,6 +43,7 @@ document.getElementById('pick').addEventListener('mousedown', (e) => {
   ipcRenderer.send('pick-window');
 });
 document.getElementById('refresh').onclick = () => ipcRenderer.send('refresh-pool');
+document.getElementById('test').onclick = () => ipcRenderer.send('test-pool');
 document.getElementById('addsub').onclick = () => {
   const u = document.getElementById('suburl').value.trim();
   if (u) ipcRenderer.send('add-sub', u);
