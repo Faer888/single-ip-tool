@@ -1,4 +1,4 @@
-const { app, BrowserWindow, ipcMain, session } = require('electron');
+const { app, BrowserWindow, ipcMain, session, screen } = require('electron');
 const { spawn } = require('child_process');
 const fs = require('fs');
 const path = require('path');
@@ -143,6 +143,62 @@ async function openWindow(mode) {
 }
 
 let globalOn = false;
+let routeOverrides = {};
+let manualAssign = {};  // exe -> item
+function pickWindow() {
+  const pt = screen.getCursorScreenPoint();
+  const ps = `
+Add-Type @"
+using System; using System.Runtime.InteropServices; using System.Text;
+public class W {
+  [DllImport("user32.dll")] public static extern IntPtr WindowFromPoint(POINT p);
+  [DllImport("user32.dll")] public static extern IntPtr GetAncestor(IntPtr h, uint f);
+  [DllImport("user32.dll")] public static extern uint GetWindowThreadProcessId(IntPtr h, out uint pid);
+  [DllImport("user32.dll")] public static extern int GetWindowText(IntPtr h, StringBuilder s, int n);
+  public struct POINT { public int X; public int Y; }
+}
+"@
+$p = New-Object W+POINT; $p.X = ${pt.x}; $p.Y = ${pt.y}
+$h = [W]::GetAncestor([W]::WindowFromPoint($p), 2)
+$pid2 = 0; [W]::GetWindowThreadProcessId($h, [ref]$pid2) | Out-Null
+$sb = New-Object System.Text.StringBuilder 512
+[W]::GetWindowText($h, $sb, 512) | Out-Null
+$proc = Get-Process -Id $pid2 -ErrorAction SilentlyContinue
+Write-Output ($proc.ProcessName + ".exe|" + $pid2 + "|" + $sb.ToString())
+`;
+  const { exec } = require('child_process');
+  exec('powershell -NoProfile -Command "' + ps.replace(/"/g, '\"').replace(/\n/g, ' ') + '"',
+    { windowsHide: true }, (err, stdout) => {
+      const out = (stdout || '').trim().split('\n').pop() || '';
+      const [exe, pid, title] = out.split('|');
+      if (!exe || exe === '.exe') { send('status', '没抓到窗口, 把鼠标移到目标窗口上再松开'); return; }
+      if (manualAssign[exe]) { send('status', exe + ' 已经分配过了'); return; }
+      const item = pickFromPool('家宽优先');
+      if (!item) { send('status', '池子里没有能用的空闲IP'); return; }
+      manualAssign[exe] = item;
+      routeOverrides[exe] = item.name;
+      send('window-opened', { no: exe, node: item.name, kind: item.kind, delay: item.latency });
+      send('status', `已抓到窗口「${title || exe}」(${exe}), 分配IP: ${item.name}`);
+      if (globalOn) { globalOn = false; toggleGlobal('家宽优先', currentRoute); }
+    });
+}
+function disconnect(name) {
+  const item = manualAssign[name];
+  if (item) { item.state = 'free'; delete manualAssign[name]; }
+  delete routeOverrides[name];
+  send('window-closed', { no: name });
+  send('status', name + ' 已手动断开, IP释放回池子');
+  if (globalOn) { globalOn = false; toggleGlobal('家宽优先', currentRoute); }
+}  // 进程名 -> 'DIRECT' 或节点名
+function setRoute(name, route) {
+  const exe = name.endsWith('.exe') ? name : null;
+  if (!exe) { send('status', '窗口类行不能单独设路由, 软件进程行可以'); return; }
+  if (route === '国内直连') routeOverrides[exe] = 'DIRECT';
+  else delete routeOverrides[exe];
+  send('status', `${exe} 已设为${route}, 重载配置中...`);
+  if (globalOn) { globalOn = false; toggleGlobal('家宽优先', currentRoute); }
+}
+let currentRoute = '全局分配';
 function find360() {
   const fs2 = require('fs');
   const candidates = [
@@ -257,6 +313,7 @@ function startProcessWatcher() {
   }, 3000);
 }
 function toggleGlobal(mode, route) {
+  if (route) currentRoute = route;
   const alive = pool.filter((p) => p.latency);
   if (!alive.length) { send('status', '等延迟测试完成再开全局模式'); return; }
   if (!globalOn) {
@@ -276,7 +333,9 @@ function toggleGlobal(mode, route) {
       'tun:\n  enable: true\n  stack: mixed\n  auto-route: true\n  auto-detect-interface: true\n  dns-hijack: [any:53]\n' +
       'dns:\n  enable: true\n  enhanced-mode: fake-ip\n  fake-ip-range: 198.18.0.1/16\n  nameserver: [223.5.5.5, 8.8.8.8]\n' +
       'proxies:\n' + proxiesBlock + group +
-      (route === '国内直连' ? 'rules:\n  - GEOIP,CN,DIRECT\n  - MATCH,POOL\n' : 'rules:\n  - MATCH,POOL\n');
+      'rules:\n' +
+      Object.entries(routeOverrides).map(([exe, target]) => `  - PROCESS-NAME,${exe},${target}\n`).join('') +
+      (route === '国内直连' ? '  - GEOIP,CN,DIRECT\n  - MATCH,POOL\n' : '  - MATCH,POOL\n');
     fs.writeFileSync(configPath(), cfg);
     if (core) core.kill();
     core = spawn(corePath(), ['-d', path.dirname(configPath()), '-f', configPath()], { windowsHide: true });
@@ -316,6 +375,9 @@ app.whenReady().then(() => {
   ipcMain.on('global-mode', (e, mode, route) => toggleGlobal(mode, route));
   ipcMain.on('open-360', (e, mode) => open360(mode));
   ipcMain.on('open-chrome', (e, mode) => openChrome(mode));
+  ipcMain.on('set-route', (e, name, route) => setRoute(name, route));
+  ipcMain.on('pick-window', () => pickWindow());
+  ipcMain.on('disconnect', (e, name) => disconnect(name));
 });
 app.on('window-all-closed', () => {
   if (core) core.kill();
