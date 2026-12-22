@@ -422,6 +422,15 @@ app.whenReady().then(() => {
   ipcMain.on('set-route', (e, name, route) => setRoute(name, route));
   ipcMain.on('pick-window', () => pickWindow());
   ipcMain.on('refresh-pool', () => { send('status', '重新拉取IP池并测延迟...'); initPool(); });
+  let refreshTimer = null;
+  ipcMain.on('set-interval', (e, minutes) => {
+    if (refreshTimer) clearInterval(refreshTimer);
+    const m = parseInt(minutes, 10);
+    if (m > 0) {
+      refreshTimer = setInterval(() => { send('status', '定时重新拉取测试...'); initPool(); }, m * 60000);
+      send('status', `已设置每 ${m} 分钟自动重新拉取测试`);
+    } else send('status', '已取消定时重新拉取');
+  });
   ipcMain.on('add-sub', (e, url) => {
     const extraFile = path.join(app.getPath('userData'), 'extra-subs.json');
     let extras = [];
