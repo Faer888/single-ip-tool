@@ -54,13 +54,17 @@ function delayOf(item) {
   });
 }
 
-async function initPool() {
+let aggBlock = '', privBlock = '';
+async function initPool(source) {
   try {
-    send('status', '拉取IP池中…');
-    const text = await fetchText(SUB_URL);
-    const m = text.match(/^proxies:\n([\s\S]*?)^proxy-groups:/m);
-    if (!m) throw new Error('订阅里没找到 proxies 段');
-    proxiesBlock = m[1];
+    if (!source || source === 'agg' || source === 'both') {
+      send('status', '拉取聚合IP中…');
+      const text = await fetchText(SUB_URL);
+      const m = text.match(/^proxies:\n([\s\S]*?)^proxy-groups:/m);
+      if (!m) throw new Error('聚合订阅里没找到 proxies 段');
+      aggBlock = m[1];
+    }
+    if (source === 'priv' || source === 'both') {
     // 本地私有订阅(只存本机, 不公开): 合并进池子
     try {
       const extraFile = path.join(app.getPath('userData'), 'extra-subs.json');
@@ -73,13 +77,14 @@ async function initPool() {
             let block = m2[1].replace(/^(\s*)- name:\s*/gm, '- name: 机场-')
               .replace(/^(\s*)- \{name:\s*/gm, '- {name: 机场-');
             const cnt = (block.match(/^- name: 机场-|^- \{name: 机场-/gm) || []).length;
-            proxiesBlock += block;
+            privBlock = block;
             send('status', `已合并私有订阅 ${cnt} 个节点`);
             if (!cnt) send('status', '私有订阅没解析到节点, 链接可能不是Clash格式, 用机场「导入到ClashMeta」链接');
           } else send('status', '私有订阅没找到proxies段, 链接格式不对, 用机场「导入到ClashMeta」链接');
         } catch (e) { send('status', '私有订阅拉取失败: ' + e.message); }
       }
-    } catch {}
+    } catch {} }
+    proxiesBlock = aggBlock + privBlock;
     const names = [...proxiesBlock.matchAll(/^- name:\s*(.+)$/gm)].map((x) => x[1].trim()).concat([...proxiesBlock.matchAll(/^- \{name:\s*([^,}]+)/gm)].map((x) => x[1].trim()));
     pool = names.map((n, i) => ({
       name: n, kind: n.includes('·家宽') ? '家宽' : '机房',
@@ -442,7 +447,7 @@ app.whenReady().then(() => {
     if (refreshTimer) clearInterval(refreshTimer);
     const m = parseInt(minutes, 10);
     if (m > 0) {
-      refreshTimer = setInterval(async () => { send('status', '定时重新拉取测试...'); await initPool(); testPool(); }, m * 60000);
+      refreshTimer = setInterval(async () => { send('status', '定时重新拉取测试...'); await initPool('both'); testPool(); }, m * 60000);
       send('status', `已设置每 ${m} 分钟自动重新拉取测试`);
     } else send('status', '已取消定时重新拉取');
   });
@@ -452,8 +457,8 @@ app.whenReady().then(() => {
     try { extras = JSON.parse(fs.readFileSync(extraFile, 'utf8')); } catch {}
     if (url && !extras.includes(url)) extras.push(url);
     fs.writeFileSync(extraFile, JSON.stringify(extras));
-    send('status', '私有订阅已保存到本机, 重新拉取中...');
-    initPool();
+    send('status', '私有订阅已保存到本机, 拉取机场IP中...');
+    initPool('priv');
   });
   ipcMain.on('disconnect', (e, name) => disconnect(name));
 });
