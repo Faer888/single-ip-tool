@@ -164,6 +164,24 @@ function findChrome() {
   ];
   return candidates.find((c) => fs2.existsSync(c)) || null;
 }
+let extWindows = [];  // {label, profile, item}
+function watchExtWindows() {
+  const { exec } = require('child_process');
+  setInterval(() => {
+    if (!extWindows.length) return;
+    exec('powershell -NoProfile -Command "Get-CimInstance Win32_Process | Select-Object -ExpandProperty CommandLine"',
+      { windowsHide: true, maxBuffer: 10 * 1024 * 1024 }, (err, stdout) => {
+        if (err) return;
+        extWindows = extWindows.filter((w) => {
+          if (stdout.includes(w.profile)) return true;
+          w.item.state = 'free';
+          send('window-closed', { no: w.label });
+          send('status', `${w.label} 已关闭, IP(${w.item.name})释放回池子`);
+          return false;
+        });
+      });
+  }, 4000);
+}
 function openChrome(mode) {
   const exe = findChrome();
   if (!exe) { send('status', '没找到谷歌浏览器, 请确认已安装'); return; }
@@ -179,6 +197,7 @@ function openChrome(mode) {
     '--no-first-run', '--no-default-browser-check', 'https://ip138.com',
   ], { detached: true, windowsHide: false });
   child.unref();
+  extWindows.push({ label: '谷歌窗口' + no, profile, item });
   send('window-opened', { no: '谷歌窗口' + no, node: item.name, kind: item.kind, delay: item.latency });
   send('status', `谷歌窗口${no} 已打开, 分配IP: ${item.name}`);
 }
@@ -197,6 +216,7 @@ function open360(mode) {
     '--no-first-run', 'https://ip138.com',
   ], { detached: true, windowsHide: false });
   child.unref();
+  extWindows.push({ label: '360窗口' + no, profile, item });
   send('window-opened', { no: '360窗口' + no, node: item.name, kind: item.kind, delay: item.latency });
   send('status', `360窗口${no} 已打开, 分配IP: ${item.name}`);
 }
@@ -289,6 +309,7 @@ app.whenReady().then(() => {
     }
     initPool();
     startProcessWatcher();
+    watchExtWindows();
   });
   ipcMain.on('open-window', (e, mode) => openWindow(mode));
   ipcMain.on('global-mode', (e, mode) => toggleGlobal(mode));
