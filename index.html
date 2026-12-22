@@ -42,13 +42,7 @@ document.getElementById('open360').onclick = () => {
   ipcRenderer.send('open-360', document.getElementById('mode').value);
 };
 document.getElementById('pick').addEventListener('mousedown', (e) => {
-  e.target.textContent = '◎ 拖到目标窗口上松开...';
-  const up = () => {
-    document.removeEventListener('mouseup', up);
-    e.target.textContent = '◎ 按住拖到窗口上分配IP';
-    ipcRenderer.send('pick-window');
-  };
-  document.addEventListener('mouseup', up);
+  ipcRenderer.send('pick-window');
 });
 document.getElementById('global').onclick = () => {
   ipcRenderer.send('global-mode', document.getElementById('mode').value, document.getElementById('route').value);

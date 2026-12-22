@@ -146,6 +146,20 @@ let globalOn = false;
 let routeOverrides = {};
 let manualAssign = {};  // exe -> item
 function pickWindow() {
+  send('status', '拖到目标窗口上松开鼠标...');
+  const { exec: exec2 } = require('child_process');
+  const waitPs = `
+Add-Type @"
+using System; using System.Runtime.InteropServices;
+public class M { [DllImport("user32.dll")] public static extern short GetAsyncKeyState(int k); }
+"@
+while (([M]::GetAsyncKeyState(1) -band 0x8000) -ne 0) { Start-Sleep -Milliseconds 50 }
+Write-Output "released"
+`;
+  exec2('powershell -NoProfile -Command "' + waitPs.replace(/"/g, '\\"').replace(/\n/g, ' ') + '"',
+    { windowsHide: true }, () => doPick());
+}
+function doPick() {
   const pt = screen.getCursorScreenPoint();
   const ps = `
 Add-Type @"
@@ -332,6 +346,8 @@ function toggleGlobal(mode, route) {
       'external-controller: 127.0.0.1:19090\n' +
       'tun:\n  enable: true\n  stack: mixed\n  auto-route: true\n  auto-detect-interface: true\n  dns-hijack: [any:53]\n' +
       'dns:\n  enable: true\n  enhanced-mode: fake-ip\n  fake-ip-range: 198.18.0.1/16\n  nameserver: [223.5.5.5, 8.8.8.8]\n' +
+      'listeners:\n' + pool.map((p) =>
+        `  - name: in-${p.port}\n    type: mixed\n    port: ${p.port}\n    listen: 127.0.0.1\n    proxy: "${p.name}"`).join('\n') + '\n' +
       'proxies:\n' + proxiesBlock + group +
       'rules:\n' +
       Object.entries(routeOverrides).map(([exe, target]) => `  - PROCESS-NAME,${exe},${target}\n`).join('') +
