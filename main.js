@@ -86,7 +86,7 @@ async function initPool(source) {
     proxiesBlock = aggBlock + privBlock;
     const names = [...proxiesBlock.matchAll(/^- name:\s*(.+)$/gm)].map((x) => x[1].trim()).concat([...proxiesBlock.matchAll(/^- \{name:\s*([^,}]+)/gm)].map((x) => x[1].trim()));
     pool = names.map((n, i) => ({
-      name: n, kind: n.includes('·家宽') ? '家宽' : '机房',
+      name: n, kind: n.endsWith('·家宽') ? '家宽' : n.endsWith('·未知') ? '未知' : '机房', region: (n.match(/^[\u{1F1E6}-\u{1F1FF}]{2}\s*(.+?)-\d+/u)||[])[1] || '其他',
       port: PORT_BASE + i, latency: null, state: 'free',
     }));
     const res = pool.filter((p) => p.kind === '家宽').length;
@@ -120,7 +120,7 @@ async function testPool() {
       }
     }
     await Promise.all(Array.from({ length: 30 }, worker));
-    const alive = pool.filter((p) => p.latency);
+    const alive = pool.filter((p) => p.latency && p.kind !== '未知');
     alive.sort((a, b) => a.latency - b.latency);
     pool = alive.concat(pool.filter((p) => !p.latency));
     send('status', `延迟测试完成: ${total} 个IP里 ${alive.length} 个能用。自动开启全局分配...`);
@@ -131,14 +131,19 @@ async function testPool() {
   }
 }
 
+let lastRegion = '';
 function pickFromPool(mode) {
-  const free = pool.filter((p) => p.state === 'free' && p.latency);
-  let item = null;
-  if (mode === '只用家宽') item = free.find((p) => p.kind === '家宽');
-  else if (mode === '只用机房') item = free.find((p) => p.kind === '机房');
-  else if (mode === '全部') item = free[0];
-  else item = free.find((p) => p.kind === '家宽') || free.find((p) => p.kind === '机房');
-  if (item) item.state = 'used';   // 从池子剔除
+  let free = pool.filter((p) => p.state === 'free' && p.latency && !p.name.includes('openvpn'));
+  if (mode === '只用家宽') free = free.filter((p) => p.kind === '家宽');
+  else if (mode === '只用机房') free = free.filter((p) => p.kind === '机房');
+  else if (mode !== '全部') free = free.filter((p) => p.kind !== '未知');
+  if (mode === '家宽优先' || !mode) {
+    const res = free.filter((p) => p.kind === '家宽');
+    if (res.length) free = res;
+  }
+  // 地区轮换: 优先选与上次不同地区的节点, 避免窗口IP集中
+  let item = free.find((p) => p.region !== lastRegion) || free[0] || null;
+  if (item) { item.state = 'used'; lastRegion = item.region; }
   return item;
 }
 
@@ -362,7 +367,7 @@ function startProcessWatcher() {
 }
 function toggleGlobal(mode, route) {
   if (route) currentRoute = route;
-  const alive = pool.filter((p) => p.latency);
+  const alive = pool.filter((p) => p.latency && p.kind !== '未知');
   if (!alive.length) { send('status', '等延迟测试完成再开全局模式'); return; }
   if (!globalOn) {
     let chosen;
