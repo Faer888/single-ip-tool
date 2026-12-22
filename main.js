@@ -41,7 +41,7 @@ function fetchText(url) {
 }
 function delayOf(item) {
   return new Promise((resolve) => {
-    const url = `${API}/proxies/${encodeURIComponent(item.name)}/delay?url=${encodeURIComponent('http://www.gstatic.com/generate_204')}&timeout=4000`;
+    const url = `${API}/proxies/${encodeURIComponent(item.name)}/delay?url=${encodeURIComponent('http://www.gstatic.com/generate_204')}&timeout=8000`;
     const req = http.get(url, (res) => {
       let data = '';
       res.on('data', (c) => (data += c));
@@ -106,7 +106,7 @@ async function initPool() {
         send('status', `延迟测试中: 已测 ${done}/${total}, 还剩 ${total - done} 个IP没测试`);
       }
     }
-    await Promise.all(Array.from({ length: 50 }, worker));
+    await Promise.all(Array.from({ length: 30 }, worker));
     const alive = pool.filter((p) => p.latency);
     alive.sort((a, b) => a.latency - b.latency);
     pool = alive.concat(pool.filter((p) => !p.latency));
