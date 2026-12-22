@@ -94,7 +94,8 @@ async function initPool() {
     const alive = pool.filter((p) => p.latency);
     alive.sort((a, b) => a.latency - b.latency);
     pool = alive.concat(pool.filter((p) => !p.latency));
-    send('status', `延迟测试完成: ${total} 个IP里 ${alive.length} 个能用。点「打开新窗口」, 自动分配IP`);
+    send('status', `延迟测试完成: ${total} 个IP里 ${alive.length} 个能用。自动开启全局分配...`);
+    toggleGlobal('家宽优先');  // 软件一打开测完就全自动分配, 不用点任何按钮
     send('pool', `可用 ${alive.length} 个 (家宽 ${alive.filter(p=>p.kind==='家宽').length} / 机房 ${alive.filter(p=>p.kind==='机房').length})`);
   } catch (e) {
     send('status', '出错: ' + e.message);
@@ -140,6 +141,41 @@ async function openWindow(mode) {
   send('status', `窗口${no} 已打开, IP=${item.name} 延迟${item.latency}ms; 池子还剩 ${free} 个可用`);
 }
 
+let globalOn = false;
+function toggleGlobal(mode) {
+  const alive = pool.filter((p) => p.latency);
+  if (!alive.length) { send('status', '等延迟测试完成再开全局模式'); return; }
+  if (!globalOn) {
+    let chosen;
+    const res = alive.filter((p) => p.kind === '家宽');
+    const dc = alive.filter((p) => p.kind === '机房');
+    if (mode === '只用家宽') chosen = res;
+    else if (mode === '只用机房') chosen = dc;
+    else if (mode === '全部') chosen = alive;
+    else chosen = res.length ? res : dc;
+    if (!chosen.length) { send('status', '这个分类没有能用的IP'); return; }
+    const group = 'proxy-groups:\n  - name: POOL\n    type: load-balance\n    strategy: round-robin\n' +
+      '    url: http://www.gstatic.com/generate_204\n    interval: 60\n    proxies:\n' +
+      chosen.map((p) => `      - "${p.name}"`).join('\n') + '\n';
+    const cfg = 'mixed-port: 7890\nallow-lan: false\nmode: rule\nlog-level: warning\nipv6: false\n' +
+      'external-controller: 127.0.0.1:19090\n' +
+      'tun:\n  enable: true\n  stack: mixed\n  auto-route: true\n  auto-detect-interface: true\n  dns-hijack: [any:53]\n' +
+      'dns:\n  enable: true\n  enhanced-mode: fake-ip\n  fake-ip-range: 198.18.0.1/16\n  nameserver: [223.5.5.5, 8.8.8.8]\n' +
+      'proxies:\n' + proxiesBlock + group + 'rules:\n  - GEOIP,CN,DIRECT\n  - MATCH,POOL\n';
+    fs.writeFileSync(configPath(), cfg);
+    if (core) core.kill();
+    core = spawn(corePath(), ['-d', path.dirname(configPath()), '-f', configPath()], { windowsHide: true });
+    globalOn = true;
+    send('global-state', true);
+    send('status', `全局模式已开启: 游戏/软件新连接自动轮换分配 ${chosen.length} 个IP(需管理员运行, 没生效就右键以管理员身份重开软件)`);
+  } else {
+    if (core) core.kill();
+    globalOn = false;
+    send('global-state', false);
+    send('status', '全局模式已关闭, 网络恢复正常。窗口模式需重启软件重新测延迟');
+  }
+}
+
 app.whenReady().then(() => {
   controlWin = new BrowserWindow({
     width: 780, height: 560, title: '单机单IP',
@@ -148,6 +184,7 @@ app.whenReady().then(() => {
   controlWin.loadFile('index.html');
   controlWin.webContents.once('did-finish-load', initPool);
   ipcMain.on('open-window', (e, mode) => openWindow(mode));
+  ipcMain.on('global-mode', (e, mode) => toggleGlobal(mode));
 });
 app.on('window-all-closed', () => {
   if (core) core.kill();

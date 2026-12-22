@@ -5,6 +5,10 @@
       {
         "from": "mihomo.exe",
         "to": "mihomo.exe"
+      },
+      {
+        "from": "wintun.dll",
+        "to": "wintun.dll"
       }
     ],
     "files": [
