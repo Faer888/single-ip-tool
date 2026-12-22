@@ -16,6 +16,7 @@ td,th{border-bottom:1px solid #eee;padding:8px;text-align:left}
     <option>家宽优先</option><option>只用家宽</option><option>只用机房</option><option>全部</option>
   </select>
   <button id="open360">＋ 打开360窗口(每窗口一个IP)</button>
+  <button id="openchrome">＋ 打开谷歌窗口(每窗口一个IP)</button>
   <button id="global">开启全局模式(游戏/软件)</button>
   <span id="pool"></span>
 </div>
@@ -29,6 +30,9 @@ const rows = document.getElementById('rows');
 document.getElementById('open').onclick = () => {
   status.textContent = '从池子选IP中（测延迟）…';
   ipcRenderer.send('open-window', document.getElementById('mode').value);
+};
+document.getElementById('openchrome').onclick = () => {
+  ipcRenderer.send('open-chrome', document.getElementById('mode').value);
 };
 document.getElementById('open360').onclick = () => {
   ipcRenderer.send('open-360', document.getElementById('mode').value);

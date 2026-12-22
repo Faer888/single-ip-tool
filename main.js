@@ -155,6 +155,33 @@ function find360() {
   ];
   return candidates.find((c) => fs2.existsSync(c)) || null;
 }
+function findChrome() {
+  const fs2 = require('fs');
+  const candidates = [
+    'C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe',
+    'C:\\Program Files (x86)\\Google\\Chrome\\Application\\chrome.exe',
+    process.env.LOCALAPPDATA + '\\Google\\Chrome\\Application\\chrome.exe',
+  ];
+  return candidates.find((c) => fs2.existsSync(c)) || null;
+}
+function openChrome(mode) {
+  const exe = findChrome();
+  if (!exe) { send('status', '没找到谷歌浏览器, 请确认已安装'); return; }
+  const item = pickFromPool(mode || '家宽优先');
+  if (!item) { send('status', '池子里没有能用的空闲IP, 等延迟测试完成'); return; }
+  winCount += 1;
+  const no = winCount;
+  const profile = path.join(app.getPath('userData'), 'chrome-profiles', 'win' + no + '-' + item.port);
+  fs.mkdirSync(profile, { recursive: true });
+  const child = spawn(exe, [
+    '--user-data-dir=' + profile,
+    '--proxy-server=socks5://127.0.0.1:' + item.port,
+    '--no-first-run', '--no-default-browser-check', 'https://ip138.com',
+  ], { detached: true, windowsHide: false });
+  child.unref();
+  send('window-opened', { no: '谷歌窗口' + no, node: item.name, kind: item.kind, delay: item.latency });
+  send('status', `谷歌窗口${no} 已打开, 分配IP: ${item.name}`);
+}
 function open360(mode) {
   const exe = find360();
   if (!exe) { send('status', '没找到360浏览器, 请确认已安装'); return; }
@@ -266,6 +293,7 @@ app.whenReady().then(() => {
   ipcMain.on('open-window', (e, mode) => openWindow(mode));
   ipcMain.on('global-mode', (e, mode) => toggleGlobal(mode));
   ipcMain.on('open-360', (e, mode) => open360(mode));
+  ipcMain.on('open-chrome', (e, mode) => openChrome(mode));
 });
 app.on('window-all-closed', () => {
   if (core) core.kill();
