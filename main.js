@@ -1,0 +1,154 @@
+const { app, BrowserWindow, ipcMain, session } = require('electron');
+const { spawn } = require('child_process');
+const fs = require('fs');
+const path = require('path');
+const https = require('https');
+const http = require('http');
+
+const SUB_URL = 'https://faer888.github.io/node-aggregator/clash.yaml';
+const API = 'http://127.0.0.1:19090';
+const PORT_BASE = 20000;
+let controlWin = null;
+let core = null;
+let pool = [];            // {name, kind, port, latency, state: free/used}
+let proxiesBlock = '';
+let winCount = 0;
+
+function corePath() {
+  const p = app.isPackaged
+    ? path.join(process.resourcesPath, 'mihomo.exe')
+    : path.join(__dirname, 'mihomo.exe');
+  return p;
+}
+function configPath() {
+  return path.join(app.getPath('userData'), 'config.yaml');
+}
+function send(channel, msg) {
+  if (controlWin && !controlWin.isDestroyed()) controlWin.webContents.send(channel, msg);
+}
+function fetchText(url) {
+  return new Promise((resolve, reject) => {
+    https.get(url, { headers: { 'User-Agent': 'Mozilla/5.0' } }, (res) => {
+      if (res.statusCode >= 300 && res.statusCode < 400 && res.headers.location) {
+        return fetchText(res.headers.location).then(resolve, reject);
+      }
+      let data = '';
+      res.on('data', (c) => (data += c));
+      res.on('end', () => resolve(data));
+    }).on('error', reject);
+  });
+}
+function delayOf(item) {
+  return new Promise((resolve) => {
+    const url = `${API}/proxies/${encodeURIComponent(item.name)}/delay?url=${encodeURIComponent('http://www.gstatic.com/generate_204')}&timeout=4000`;
+    const req = http.get(url, (res) => {
+      let data = '';
+      res.on('data', (c) => (data += c));
+      res.on('end', () => {
+        try { resolve(JSON.parse(data).delay || null); } catch { resolve(null); }
+      });
+    });
+    req.setTimeout(6000, () => { req.destroy(); resolve(null); });
+    req.on('error', () => resolve(null));
+  });
+}
+
+async function initPool() {
+  try {
+    send('status', '拉取IP池中…');
+    const text = await fetchText(SUB_URL);
+    const m = text.match(/^proxies:\n([\s\S]*?)^proxy-groups:/m);
+    if (!m) throw new Error('订阅里没找到 proxies 段');
+    proxiesBlock = m[1];
+    const names = [...proxiesBlock.matchAll(/^- name:\s*(.+)$/gm)].map((x) => x[1].trim());
+    pool = names.map((n, i) => ({
+      name: n, kind: n.includes('·家宽') ? '家宽' : '机房',
+      port: PORT_BASE + i, latency: null, state: 'free',
+    }));
+    const res = pool.filter((p) => p.kind === '家宽').length;
+    send('pool', `家宽 ${res} / 机房 ${pool.length - res}`);
+    // 内核配置: 池子每个节点一个本地端口
+    const listeners = pool.map((p) =>
+      `  - name: in-${p.port}\n    type: mixed\n    port: ${p.port}\n    listen: 127.0.0.1\n    proxy: "${p.name}"`).join('\n');
+    const cfg = 'mixed-port: 7890\nallow-lan: false\nmode: rule\nlog-level: warning\nipv6: false\n' +
+      'external-controller: 127.0.0.1:19090\nproxies:\n' + proxiesBlock +
+      'listeners:\n' + listeners + '\nproxy-groups:\n  - name: PROXY\n    type: select\n    proxies: [DIRECT]\nrules:\n  - MATCH,DIRECT\n';
+    fs.mkdirSync(path.dirname(configPath()), { recursive: true });
+    fs.writeFileSync(configPath(), cfg);
+    core = spawn(corePath(), ['-d', path.dirname(configPath()), '-f', configPath()],
+                 { windowsHide: true });
+    await new Promise((r) => setTimeout(r, 2000));
+    // 首次自动测试全部IP延迟, 显示剩余未测数量
+    const total = pool.length;
+    let done = 0;
+    const queue = [...pool];
+    async function worker() {
+      while (queue.length) {
+        const item = queue.shift();
+        item.latency = await delayOf(item);
+        done += 1;
+        send('status', `延迟测试中: 已测 ${done}/${total}, 还剩 ${total - done} 个IP没测试`);
+      }
+    }
+    await Promise.all(Array.from({ length: 50 }, worker));
+    const alive = pool.filter((p) => p.latency);
+    alive.sort((a, b) => a.latency - b.latency);
+    pool = alive.concat(pool.filter((p) => !p.latency));
+    send('status', `延迟测试完成: ${total} 个IP里 ${alive.length} 个能用。点「打开新窗口」, 自动分配IP`);
+    send('pool', `可用 ${alive.length} 个 (家宽 ${alive.filter(p=>p.kind==='家宽').length} / 机房 ${alive.filter(p=>p.kind==='机房').length})`);
+  } catch (e) {
+    send('status', '出错: ' + e.message);
+  }
+}
+
+function pickFromPool(mode) {
+  const free = pool.filter((p) => p.state === 'free' && p.latency);
+  let item = null;
+  if (mode === '只用家宽') item = free.find((p) => p.kind === '家宽');
+  else if (mode === '只用机房') item = free.find((p) => p.kind === '机房');
+  else if (mode === '全部') item = free[0];
+  else item = free.find((p) => p.kind === '家宽') || free.find((p) => p.kind === '机房');
+  if (item) item.state = 'used';   // 从池子剔除
+  return item;
+}
+
+async function openWindow(mode) {
+  const item = pickFromPool(mode || '家宽优先');
+  if (!item) {
+    send('status', '池子里没有能用的空闲IP了');
+    return;
+  }
+  winCount += 1;
+  const no = winCount;
+  const partition = `persist:win${no}-${item.port}`;
+  await session.fromPartition(partition).setProxy({
+    proxyRules: `socks5://127.0.0.1:${item.port}`,
+  });
+  const win = new BrowserWindow({
+    width: 1100, height: 800,
+    title: `窗口${no} - ${item.name}`,
+    webPreferences: { nodeIntegration: true, contextIsolation: false, webviewTag: true },
+  });
+  win.loadFile('window.html', { query: { partition, node: item.name } });
+  win.on('closed', () => {
+    item.state = 'free';   // 窗口关了, IP回滚池子
+    send('status', `窗口${no} 已关闭, IP(${item.name})回滚池子`);
+  });
+  send('window-opened', { no, node: item.name, kind: item.kind, delay: item.latency });
+  const free = pool.filter((p) => p.state === 'free' && p.latency).length;
+  send('status', `窗口${no} 已打开, IP=${item.name} 延迟${item.latency}ms; 池子还剩 ${free} 个可用`);
+}
+
+app.whenReady().then(() => {
+  controlWin = new BrowserWindow({
+    width: 780, height: 560, title: '单机单IP',
+    webPreferences: { nodeIntegration: true, contextIsolation: false },
+  });
+  controlWin.loadFile('index.html');
+  controlWin.webContents.once('did-finish-load', initPool);
+  ipcMain.on('open-window', (e, mode) => openWindow(mode));
+});
+app.on('window-all-closed', () => {
+  if (core) core.kill();
+  app.quit();
+});
