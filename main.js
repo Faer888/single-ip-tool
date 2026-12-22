@@ -132,7 +132,8 @@ async function openWindow(mode) {
   win.loadFile('window.html', { query: { partition, node: item.name } });
   win.on('closed', () => {
     item.state = 'free';   // 窗口关了, IP回滚池子
-    send('status', `窗口${no} 已关闭, IP(${item.name})回滚池子`);
+    send('window-closed', { no });
+    send('status', `窗口${no} 已关闭, IP(${item.name})已释放回池子`);
   });
   send('window-opened', { no, node: item.name, kind: item.kind, delay: item.latency });
   const free = pool.filter((p) => p.state === 'free' && p.latency).length;

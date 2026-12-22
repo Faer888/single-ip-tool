@@ -30,8 +30,13 @@ document.getElementById('open').onclick = () => {
 };
 ipcRenderer.on('status', (e, msg) => status.textContent = msg);
 ipcRenderer.on('pool', (e, msg) => document.getElementById('pool').textContent = msg);
+ipcRenderer.on('window-closed', (e, w) => {
+  const tr = document.getElementById('row-' + w.no);
+  if (tr) tr.remove();
+});
 ipcRenderer.on('window-opened', (e, w) => {
   const tr = document.createElement('tr');
+  tr.id = 'row-' + w.no;
   tr.innerHTML = `<td>${w.no}</td><td>${w.node}</td><td>${w.kind}</td><td>${w.delay}</td>`;
   rows.appendChild(tr);
 });
